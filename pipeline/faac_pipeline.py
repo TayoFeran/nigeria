@@ -1,7 +1,7 @@
 # =============================================================================
 # FAAC Monthly Income Pipeline
 # =============================================================================
-# Reads all cleaned FAAC Excel files (2020–2024) from Lakehouse,
+# Reads all cleaned FAAC Excel files (2020–2026) from Lakehouse,
 # merges them into one clean table, and writes to the Fabric Warehouse.
 #
 # File location pattern:
@@ -25,7 +25,7 @@ LAKEHOUSE_NAME  = "tayo_feran_lh"
 WAREHOUSE_NAME  = "tayo_feran_wh"
 TARGET_TABLE    = "dbo.faac_monthly_income"
 SHEET_NAME      = "Income"   # Matches the actual tab name in your files
-YEARS_TO_LOAD   = [2020, 2021, 2022, 2023, 2024]
+YEARS_TO_LOAD   = [2020, 2021, 2022, 2023, 2024, 2025, 2026]
 
 # Base path to the FAAC folder inside your Lakehouse Files
 # This is the local mount path — always available inside a Fabric notebook

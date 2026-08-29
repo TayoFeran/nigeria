@@ -66,12 +66,14 @@ NBS Excel Reports (Source)
 │   Lakehouse (tayo_feran_lh) │
 │                             │
 │   Files/Spreedsheets/       │
-│   Nigeria/FAAC/Refined/     │
+│   Nigeria/FAAC_Refined/     │
 │   ├── 2020/                 │
 │   ├── 2021/                 │
 │   ├── 2022/                 │
 │   ├── 2023/                 │
-│   └── 2024/                 │
+│   ├── 2024/                 │
+│   ├── 2025/                 │
+│   └── 2026/                 │
 └────────────┬────────────────┘
              │  PySpark Pipeline
              ▼
@@ -129,9 +131,9 @@ faac-nigeria/
 |---|---|
 | **Primary Source** | National Bureau of Statistics (NBS) — [nigerianstat.gov.ng](https://nigerianstat.gov.ng) |
 | **Report Type** | Monthly FAAC Disbursement Reports (Excel format) |
-| **Coverage** | January 2020 — July 2024 |
-| **Granularity** | Monthly, per state (37 beneficiaries including FCT) |
-| **Gap** | NBS ceased publishing Excel reports after July 2024. See [Known Limitations](#known-limitations). |
+| **Coverage** | January 2020 — April 2026 (October 2024 is a documented gap — not published by NBS as a standalone file) |
+| **Granularity** | Monthly, per state (36 states; FCT is excluded from the refined output where present in the source — see [Known Limitations](#known-limitations)) |
+| **Publishing lag** | NBS is actively publishing; the most recent available month typically lags the current date by 3-4 months. |
 | **File Naming Convention** | `{YYYY} {Mon} Disbursement.xlsx` (e.g. `2020 Apr Disbursement.xlsx`) |
 | **Sheet Used** | `Income` — contains gross inflows per state |
 
@@ -145,7 +147,7 @@ The pipeline (`pipeline/faac_pipeline.py`) executes the following steps in seque
 Before any processing begins, the pipeline confirms that each year folder exists at the expected Lakehouse path and reports how many Excel files it finds per year. If any folder is missing, it reports this clearly and skips that year rather than failing silently.
 
 **2. File Discovery**
-For each year in scope (2020–2024), the pipeline uses Python's `os.walk()` to list all `.xlsx` files in the year folder. This approach is used deliberately — Spark's native file listing API (`wholeTextFiles`) is incompatible with Microsoft Fabric's OneLake storage layer.
+For each year in scope (2020–2026), the pipeline uses Python's `os.walk()` to list all `.xlsx` files in the year folder. This approach is used deliberately — Spark's native file listing API (`wholeTextFiles`) is incompatible with Microsoft Fabric's OneLake storage layer.
 
 **3. Month Extraction**
 The pipeline parses the disbursement month from the filename. It supports both full month names (`January`) and standard abbreviations (`Jan`, `Apr`, `Dec`), making it resilient to minor naming inconsistencies across years.
@@ -199,16 +201,17 @@ tayo_feran_lh/
 └── Files/
     └── Spreedsheets/
         └── Nigeria/
-            └── FAAC/
-                └── Refined/
-                    ├── 2020/
-                    │   ├── 2020 Jan Disbursement.xlsx
-                    │   ├── 2020 Feb Disbursement.xlsx
-                    │   └── ... (one file per month)
-                    ├── 2021/
-                    ├── 2022/
-                    ├── 2023/
-                    └── 2024/
+            └── FAAC_Refined/
+                ├── 2020/
+                │   ├── 2020 Jan Disbursement.xlsx
+                │   ├── 2020 Feb Disbursement.xlsx
+                │   └── ... (one file per month)
+                ├── 2021/
+                ├── 2022/
+                ├── 2023/
+                ├── 2024/
+                ├── 2025/
+                └── 2026/
 ```
 
 > **Important:** Each Excel file must contain a sheet named `Income` (capital I). The first row of that sheet must be the column header row. See [`docs/DATA_DICTIONARY.md`](docs/DATA_DICTIONARY.md) for the expected column names.
@@ -226,7 +229,7 @@ The pipeline will print a live progress log to the notebook output. A successful
 ```
 =================================================================
   FAAC Monthly Income Pipeline
-  Source:  /lakehouse/default/Files/Spreedsheets/Nigeria/FAAC/Refined
+  Source:  /lakehouse/default/Files/Spreedsheets/Nigeria/FAAC_Refined
   Target:  tayo_feran_wh.dbo.faac_monthly_income
 =================================================================
 
@@ -236,7 +239,9 @@ The pipeline will print a live progress log to the notebook output. A successful
    ✅ 2021  →  found (12 Excel files)
    ✅ 2022  →  found (12 Excel files)
    ✅ 2023  →  found (12 Excel files)
-   ✅ 2024  →  found (7 Excel files)
+   ✅ 2024  →  found (11 Excel files — October 2024 not published by NBS)
+   ✅ 2025  →  found (12 Excel files)
+   ✅ 2026  →  found (4 Excel files, through April)
 
 📁 Processing year: 2020
    📄 2020 Jan Disbursement.xlsx  →  January 2020 ... ✅ 37 rows
@@ -299,16 +304,19 @@ The pipeline writes to `tayo_feran_wh.dbo.faac_monthly_income` with the followin
 
 ## Known Limitations
 
-**1. NBS publication gap (August 2024 – present)**
-The National Bureau of Statistics stopped publishing monthly FAAC Excel reports after July 2024. Data for subsequent months must be sourced manually from PDF communiqués published by the Federal Ministry of Finance at [finance.gov.ng](https://finance.gov.ng). A future pipeline update will automate extraction from these PDFs.
+**1. October 2024 gap**
+NBS did not publish a standalone Excel file for October 2024 — the catalog jumps directly from September to November 2024. No alternative source has been located; this remains a documented gap rather than a missing-pipeline-feature.
 
-**2. Nominal vs. real values**
+**2. FCT is excluded from the refined output**
+The source template intermittently includes "FCT ABUJA" as a 37th beneficiary row from 2025 onward (it does not appear at all in 2020–2024 raw files). To keep every refined file at a consistent 36 states, FCT rows are dropped during cleaning wherever they appear. `pipeline/faac_pipeline.py`'s `valid_states` list still contains `"FCT"` for forward compatibility, but it will never match anything in the current refined files (the raw source spells it "FCT ABUJA").
+
+**3. Nominal vs. real values**
 All monetary figures are nominal Naira. The dramatic increase in FAAC allocations from mid-2023 onwards is substantially driven by Naira devaluation following the removal of the fuel subsidy in June 2023 and the unification of the FX market — not by a proportional increase in real revenue. Any cross-administration comparison must account for this.
 
-**3. Pre-2020 data**
+**4. Pre-2020 data**
 NBS Excel reports are only reliably available from 2020. Earlier years (1999–2019) are available in PDF format only and require manual extraction or OCR processing. A separate historical dataset covering annual totals from 1999 to 2024 is maintained alongside this project.
 
-**4. Pipeline run mode**
+**5. Pipeline run mode**
 The pipeline currently runs in `overwrite` mode — each execution replaces the entire warehouse table. This is appropriate for the current dataset size. An incremental (append-only) mode is planned for the roadmap.
 
 ---
